@@ -58,6 +58,42 @@ async function reserveSeats(
   );
 }
 
+async function restoreSeats(
+  transaction: Prisma.TransactionClient,
+  eventId: string,
+  tickets: number,
+) {
+  try {
+    const restored = await transaction.$executeRaw`
+    UPDATE "Event"
+    SET "availableSeats" = "availableSeats" + ${tickets}::integer,
+        "updatedAt" = clock_timestamp()
+    WHERE "id" = ${eventId}::uuid AND "startsAt" > clock_timestamp()
+  `;
+    if (restored === 0) {
+      throw new ApiError(
+        409,
+        'EVENT_STARTED',
+        'This event has already started.',
+      );
+    }
+  } catch (error) {
+    const driverError =
+      error instanceof Prisma.PrismaClientKnownRequestError
+        ? (error.meta?.driverAdapterError as
+            { cause?: { originalCode?: string } } | undefined)
+        : undefined;
+    if (driverError?.cause?.originalCode === '22003') {
+      throw new ApiError(
+        409,
+        'SEAT_CAPACITY_EXCEEDED',
+        'Restoring these seats would exceed the supported capacity.',
+      );
+    }
+    throw error;
+  }
+}
+
 export function createBookingService(prisma: PrismaClient) {
   return {
     async cancel(id: string, userId: string) {
@@ -87,35 +123,7 @@ export function createBookingService(prisma: PrismaClient) {
             );
           }
 
-          try {
-            const restored = await transaction.$executeRaw`
-            UPDATE "Event"
-            SET "availableSeats" = "availableSeats" + ${cancelled.tickets}::integer,
-                "updatedAt" = clock_timestamp()
-            WHERE "id" = ${event.id}::uuid AND "startsAt" > clock_timestamp()
-          `;
-            if (restored === 0) {
-              throw new ApiError(
-                409,
-                'EVENT_STARTED',
-                'This event has already started.',
-              );
-            }
-          } catch (error) {
-            const driverError =
-              error instanceof Prisma.PrismaClientKnownRequestError
-                ? (error.meta?.driverAdapterError as
-                    { cause?: { originalCode?: string } } | undefined)
-                : undefined;
-            if (driverError?.cause?.originalCode === '22003') {
-              throw new ApiError(
-                409,
-                'SEAT_CAPACITY_EXCEEDED',
-                'Restoring these seats would exceed the supported capacity.',
-              );
-            }
-            throw error;
-          }
+          await restoreSeats(transaction, event.id, cancelled.tickets);
 
           return cancelled;
         },

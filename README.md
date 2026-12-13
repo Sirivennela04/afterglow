@@ -99,6 +99,14 @@ status, quantity, original total, booking date, and the event's ID, code,
 name, venue, category, and start time. The list includes cancelled bookings
 and bookings for deleted events. An empty history returns `{ bookings: [] }`.
 
+`POST /api/bookings/:id/cancel` requires the booking owner's bearer token.
+It returns `200` with `{ booking }` and status `CANCELLED`. Only confirmed
+bookings for events that have yet to start can be cancelled. A missing or
+other user's booking returns `404`. A repeated or late cancellation, or a
+seat capacity conflict, returns `409`. Cancellation and seat restoration
+commit together. Bookings for soft-deleted events can still be cancelled
+before the event starts.
+
 `POST /api/events/:id/book` requires a bearer token and a JSON body such as
 `{ "tickets": 2 }`. Success returns `201` with `{ booking }`, including its
 ID, user and event IDs, ticket count, two-decimal `totalPrice` string,
@@ -177,3 +185,6 @@ verify the conditional update and booking insert against PostgreSQL.
 For seat additions and personal history, Codex helped draft authorization and
 owner-isolation tests, implement the atomic increment and scoped lookup, and
 rerun the PostgreSQL suite after sharing booking response serialization.
+
+For cancellation, Codex helped write tests for ownership, contention,
+and rollback, then implemented and verified the transaction against PostgreSQL.

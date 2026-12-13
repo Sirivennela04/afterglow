@@ -57,3 +57,13 @@ gate already rejected unauthenticated seat additions. Implementation commit
 
 Coverage includes concurrent seat increments, invalid quantities and limits,
 missing and deleted events, role checks, empty history, and owner isolation.
+
+## Booking cancellation
+
+The test-first commit `5ff1f2c` produced 10 expected failures. The existing
+authentication gate and all 105 regression tests passed. Implementation
+commit `476201f` passed all 116 tests.
+
+The cancellation suite covers ownership, the event start cutoff, repeated and
+overlapping requests, exact seat restoration, and rollback when PostgreSQL
+rejects an inventory update. The refactor run also passed all 116 tests.
