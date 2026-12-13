@@ -421,3 +421,109 @@ describe('event listing and search', () => {
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
   });
 });
+
+describe('POST /api/events/:id/add-seats', () => {
+  function addSeats(id, body, token = adminToken) {
+    const call = request(app)
+      .post(`${eventPath(id)}/add-seats`)
+      .send(body);
+    return token ? call.auth(token, { type: 'bearer' }) : call;
+  }
+
+  test('adds seats to the existing count and returns the updated event', async () => {
+    const event = await seed({ availableSeats: 12 });
+    const response = await addSeats(event.id, { seats: 50 });
+
+    expect(response.status).toBe(200);
+    expect(response.body.event).toMatchObject({
+      id: event.id,
+      availableSeats: 62,
+    });
+    expect(
+      (await prisma.event.findUniqueOrThrow({ where: { id: event.id } }))
+        .availableSeats,
+    ).toBe(62);
+  });
+
+  test('accumulates concurrent additions to a sold-out event', async () => {
+    const event = await seed({ availableSeats: 0 });
+    const responses = await Promise.all(
+      [2, 3].map((seats) => addSeats(event.id, { seats })),
+    );
+
+    expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    expect(
+      (await prisma.event.findUniqueOrThrow({ where: { id: event.id } }))
+        .availableSeats,
+    ).toBe(5);
+  });
+
+  test.each([0, -1, 1.5, '2', undefined, 2_147_483_648])(
+    'rejects invalid quantity %p without changing inventory',
+    async (seats) => {
+      const event = await seed();
+      const response = await addSeats(event.id, { seats });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+      expect(
+        await prisma.event.findUnique({ where: { id: event.id } }),
+      ).toMatchObject({
+        availableSeats: event.availableSeats,
+        updatedAt: event.updatedAt,
+      });
+    },
+  );
+
+  test.each([
+    [null, 401, 'UNAUTHENTICATED'],
+    [userToken, 403, 'FORBIDDEN'],
+  ])(
+    'rejects an unauthorized caller with HTTP %s (%s)',
+    async (token, status, errorCode) => {
+      const event = await seed();
+      const response = await addSeats(event.id, { seats: 3 }, token);
+
+      expect(response.status).toBe(status);
+      expect(response.body.error.code).toBe(errorCode);
+      expect(
+        (await prisma.event.findUniqueOrThrow({ where: { id: event.id } }))
+          .availableSeats,
+      ).toBe(event.availableSeats);
+    },
+  );
+
+  test('rejects an invalid event ID', async () => {
+    const response = await addSeats('not-a-uuid', { seats: 1 });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('returns 404 for an unknown event', async () => {
+    const response = await addSeats(randomUUID(), { seats: 1 });
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe('EVENT_NOT_FOUND');
+  });
+
+  test('returns 404 for a deleted event and leaves its seats unchanged', async () => {
+    const event = await seed({ deletedAt: new Date() });
+    const response = await addSeats(event.id, { seats: 1 });
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe('EVENT_NOT_FOUND');
+    expect(
+      (await prisma.event.findUniqueOrThrow({ where: { id: event.id } }))
+        .availableSeats,
+    ).toBe(event.availableSeats);
+  });
+
+  test('rejects an addition that would overflow seat capacity', async () => {
+    const event = await seed({ availableSeats: 2_147_483_647 });
+    const response = await addSeats(event.id, { seats: 1 });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('SEAT_CAPACITY_EXCEEDED');
+    expect(
+      (await prisma.event.findUniqueOrThrow({ where: { id: event.id } }))
+        .availableSeats,
+    ).toBe(event.availableSeats);
+  });
+});

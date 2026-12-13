@@ -377,3 +377,134 @@ describe('POST /api/events/:id/book', () => {
     }
   });
 });
+
+describe('GET /api/bookings/me', () => {
+  const path = '/api/bookings/me';
+
+  test.each([null, 'invalid-token'])(
+    'requires a valid bearer token',
+    async (bearer) => {
+      const call = request(app).get(path);
+      if (bearer) call.auth(bearer, { type: 'bearer' });
+      const response = await call;
+
+      expect(response.status).toBe(401);
+      expect(response.body.error.code).toBe('UNAUTHENTICATED');
+    },
+  );
+
+  test('returns an empty array when the caller has no bookings', async () => {
+    const user = await prisma.user.create({
+      data: {
+        name: 'Empty Booking History',
+        email: `empty@${fixtureId}.example.invalid`,
+        passwordHash: 'unused-test-fixture',
+      },
+    });
+    try {
+      const response = await request(app)
+        .get(path)
+        .auth(token(user.id), { type: 'bearer' });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ bookings: [] });
+    } finally {
+      await prisma.user.delete({ where: { id: user.id } });
+    }
+  });
+
+  test('returns only the caller’s records with event details, including historical and cancelled bookings', async () => {
+    const owner = await prisma.user.create({
+      data: {
+        name: 'Booking History Owner',
+        email: `history@${fixtureId}.example.invalid`,
+        passwordHash: 'unused-test-fixture',
+      },
+    });
+    const event = await seedEvent({
+      ticketPrice: '50.00',
+      deletedAt: new Date(),
+    });
+    const older = new Date('2025-01-01T10:00:00Z');
+    const newer = new Date('2025-02-01T10:00:00Z');
+    try {
+      const [earlier, later, other] = await Promise.all([
+        prisma.booking.create({
+          data: {
+            userId: owner.id,
+            eventId: event.id,
+            tickets: 1,
+            totalPrice: '12.35',
+            bookedAt: older,
+            status: 'CANCELLED',
+          },
+        }),
+        prisma.booking.create({
+          data: {
+            userId: owner.id,
+            eventId: event.id,
+            tickets: 2,
+            totalPrice: '24.70',
+            bookedAt: newer,
+          },
+        }),
+        prisma.booking.create({
+          data: {
+            userId: users[1],
+            eventId: event.id,
+            tickets: 3,
+            totalPrice: '37.05',
+          },
+        }),
+      ]);
+
+      const response = await request(app)
+        .get(path)
+        .query({ userId: users[1] })
+        .auth(token(owner.id), { type: 'bearer' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.bookings.map(({ id }) => id)).toEqual([
+        later.id,
+        earlier.id,
+      ]);
+      expect(response.body.bookings).toMatchObject([
+        {
+          eventId: event.id,
+          status: 'CONFIRMED',
+          tickets: 2,
+          totalPrice: '24.70',
+          bookedAt: newer.toISOString(),
+          event: {
+            id: event.id,
+            code: event.code,
+            name: event.name,
+            venue: event.venue,
+            category: event.category,
+            startsAt: event.startsAt.toISOString(),
+          },
+        },
+        {
+          status: 'CANCELLED',
+          tickets: 1,
+          totalPrice: '12.35',
+          bookedAt: older.toISOString(),
+        },
+      ]);
+      const otherResponse = await request(app)
+        .get(path)
+        .auth(token(users[1]), { type: 'bearer' });
+      expect(otherResponse.status).toBe(200);
+      expect(
+        otherResponse.body.bookings.some(({ id }) => id === other.id),
+      ).toBe(true);
+      expect(
+        otherResponse.body.bookings.some(
+          ({ id }) => id === later.id || id === earlier.id,
+        ),
+      ).toBe(false);
+    } finally {
+      await prisma.booking.deleteMany({ where: { userId: owner.id } });
+      await prisma.user.delete({ where: { id: owner.id } });
+    }
+  });
+});
