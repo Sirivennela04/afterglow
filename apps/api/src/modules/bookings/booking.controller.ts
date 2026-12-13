@@ -2,7 +2,7 @@ import type { Request, RequestHandler } from 'express';
 import { ApiError } from '../../http/api-error.js';
 import { parseInput } from '../../http/parse-input.js';
 import { eventIdSchema } from '../events/event.schemas.js';
-import { bookTicketsSchema } from './booking.schemas.js';
+import { bookingIdSchema, bookTicketsSchema } from './booking.schemas.js';
 import type { createBookingService } from './booking.service.js';
 
 function authenticatedUserId(request: Request) {
@@ -33,5 +33,12 @@ export function createBookingController(
     response.json({ bookings });
   };
 
-  return { book, listMine };
+  const cancel: RequestHandler = async (request, response) => {
+    const userId = authenticatedUserId(request);
+    const { id } = parseInput(bookingIdSchema, request.params);
+    const booking = await service.cancel(id, userId);
+    response.json({ booking });
+  };
+
+  return { book, listMine, cancel };
 }

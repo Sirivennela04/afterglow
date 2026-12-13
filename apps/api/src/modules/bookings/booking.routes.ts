@@ -10,6 +10,7 @@ export function createBookingRouter(prisma: PrismaClient, jwtSecret: string) {
 
   router.use(requireAuth(jwtSecret));
   router.get('/me', controller.listMine);
+  router.post('/:id/cancel', controller.cancel);
 
   return router;
 }

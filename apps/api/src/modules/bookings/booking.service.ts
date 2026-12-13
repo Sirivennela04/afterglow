@@ -60,6 +60,71 @@ async function reserveSeats(
 
 export function createBookingService(prisma: PrismaClient) {
   return {
+    async cancel(id: string, userId: string) {
+      const booking = await prisma.$transaction(
+        async (transaction) => {
+          // Lock the event before changing inventory or booking state.
+          const [event] = await transaction.$queryRaw<{ id: string }[]>`
+          SELECT event."id"
+          FROM "Event" AS event
+          JOIN "Booking" AS booking ON booking."eventId" = event."id"
+          WHERE booking."id" = ${id}::uuid AND booking."userId" = ${userId}::uuid
+          FOR NO KEY UPDATE OF event
+        `;
+          if (!event) {
+            throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Booking not found.');
+          }
+
+          const [cancelled] = await transaction.booking.updateManyAndReturn({
+            where: { id, userId, eventId: event.id, status: 'CONFIRMED' },
+            data: { status: 'CANCELLED' },
+          });
+          if (!cancelled) {
+            throw new ApiError(
+              409,
+              'BOOKING_ALREADY_CANCELLED',
+              'This booking has already been cancelled.',
+            );
+          }
+
+          try {
+            const restored = await transaction.$executeRaw`
+            UPDATE "Event"
+            SET "availableSeats" = "availableSeats" + ${cancelled.tickets}::integer,
+                "updatedAt" = clock_timestamp()
+            WHERE "id" = ${event.id}::uuid AND "startsAt" > clock_timestamp()
+          `;
+            if (restored === 0) {
+              throw new ApiError(
+                409,
+                'EVENT_STARTED',
+                'This event has already started.',
+              );
+            }
+          } catch (error) {
+            const driverError =
+              error instanceof Prisma.PrismaClientKnownRequestError
+                ? (error.meta?.driverAdapterError as
+                    { cause?: { originalCode?: string } } | undefined)
+                : undefined;
+            if (driverError?.cause?.originalCode === '22003') {
+              throw new ApiError(
+                409,
+                'SEAT_CAPACITY_EXCEEDED',
+                'Restoring these seats would exceed the supported capacity.',
+              );
+            }
+            throw error;
+          }
+
+          return cancelled;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
+
+      return serializeBooking(booking);
+    },
+
     async listByUser(userId: string) {
       const bookings = await prisma.booking.findMany({
         where: { userId },
