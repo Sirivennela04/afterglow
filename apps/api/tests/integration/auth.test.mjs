@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, test } from '@jest/globals';
-import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcrypt';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { createApp } from '../../dist/app.js';
+import { createPostgresAdapter } from '../../dist/db/postgres-adapter.js';
 import { PrismaClient } from '../../dist/generated/prisma/client.js';
 import { requireAuth } from '../../dist/middleware/require-auth.js';
 
@@ -17,7 +17,7 @@ if (!databaseUrl) {
 }
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: databaseUrl }),
+  adapter: createPostgresAdapter(databaseUrl),
 });
 const jwtSecret = randomBytes(32).toString('hex');
 const emailDomain = `${randomUUID()}.example.invalid`;

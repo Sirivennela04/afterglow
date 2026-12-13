@@ -1,11 +1,11 @@
-import { PrismaPg } from '@prisma/adapter-pg';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
+import { createPostgresAdapter } from './db/postgres-adapter.js';
 import { PrismaClient } from './generated/prisma/client.js';
 
 const prisma = env.auth
   ? new PrismaClient({
-      adapter: new PrismaPg({ connectionString: env.auth.databaseUrl }),
+      adapter: createPostgresAdapter(env.auth.databaseUrl),
     })
   : undefined;
 const app = createApp(

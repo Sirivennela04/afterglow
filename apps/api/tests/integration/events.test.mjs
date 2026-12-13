@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, test } from '@jest/globals';
-import { PrismaPg } from '@prisma/adapter-pg';
 import request from 'supertest';
 import { createApp } from '../../dist/app.js';
+import { createPostgresAdapter } from '../../dist/db/postgres-adapter.js';
 import { PrismaClient } from '../../dist/generated/prisma/client.js';
 import { issueAccessToken } from '../../dist/modules/auth/auth.tokens.js';
 
@@ -14,7 +14,7 @@ if (!databaseUrl) {
 }
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: databaseUrl }),
+  adapter: createPostgresAdapter(databaseUrl),
 });
 const jwtSecret = randomBytes(32).toString('hex');
 const app = createApp({ prisma, jwtSecret });

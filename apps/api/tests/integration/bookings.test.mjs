@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
-import { PrismaPg } from '@prisma/adapter-pg';
 import request from 'supertest';
 import { createApp } from '../../dist/app.js';
+import { createPostgresAdapter } from '../../dist/db/postgres-adapter.js';
 import { PrismaClient } from '../../dist/generated/prisma/client.js';
 import { issueAccessToken } from '../../dist/modules/auth/auth.tokens.js';
 
@@ -15,7 +15,7 @@ if (!databaseUrl) {
 }
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: databaseUrl }),
+  adapter: createPostgresAdapter(databaseUrl),
 });
 const jwtSecret = randomBytes(32).toString('hex');
 const app = createApp({ prisma, jwtSecret });
@@ -132,6 +132,9 @@ describe('POST /api/events/:id/book', () => {
         status: 'CONFIRMED',
         bookedAt: new Date(response.body.booking.bookedAt),
       });
+      expect(Math.abs(Date.now() - record.bookedAt.getTime())).toBeLessThan(
+        10_000,
+      );
       const updated = await prisma.event.findUniqueOrThrow({
         where: { id: event.id },
       });
@@ -303,7 +306,7 @@ describe('POST /api/events/:id/book', () => {
   });
 
   test('rejects a booking that crosses the start time while waiting for the event lock', async () => {
-    const event = await seedEvent({ startsAt: new Date(Date.now() + 1500) });
+    const event = await seedEvent({ startsAt: new Date(Date.now() + 3500) });
     const pending = await prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${event.id}::uuid FOR UPDATE`;
@@ -319,7 +322,8 @@ describe('POST /api/events/:id/book', () => {
     );
 
     const response = await pending.booking;
-    expect(pending.overlapping && pending.waitedBeforeStart).toBe(true);
+    expect(pending.overlapping).toBe(true);
+    expect(pending.waitedBeforeStart).toBe(true);
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('EVENT_STARTED');
     await expectUnchanged(event);
@@ -329,12 +333,31 @@ describe('POST /api/events/:id/book', () => {
     const event = await seedEvent({ availableSeats: 3 });
     const missingUserId = randomUUID();
     const statements = [];
+    let insertError;
+    let debitPrecededInsert = false;
     const tracedPrisma = new PrismaClient({
-      adapter: new PrismaPg({ connectionString: databaseUrl }),
+      adapter: createPostgresAdapter(databaseUrl),
       log: [{ level: 'query', emit: 'event' }],
     });
     tracedPrisma.$on('query', ({ query }) => statements.push(query));
-    const tracedApp = createApp({ prisma: tracedPrisma, jwtSecret });
+    const observedPrisma = tracedPrisma.$extends({
+      query: {
+        booking: {
+          async create({ args, query }) {
+            debitPrecededInsert = statements.some((statement) =>
+              /\bUPDATE\b[\s\S]*?"Event"/i.test(statement),
+            );
+            try {
+              return await query(args);
+            } catch (error) {
+              insertError = error;
+              throw error;
+            }
+          },
+        },
+      },
+    });
+    const tracedApp = createApp({ prisma: observedPrisma, jwtSecret });
 
     try {
       const response = await book(
@@ -346,14 +369,8 @@ describe('POST /api/events/:id/book', () => {
 
       expect(response.status).toBe(500);
       expect(response.body.error.code).toBe('INTERNAL_ERROR');
-      const debit = statements.findIndex((statement) =>
-        /\bUPDATE\b[\s\S]*?"Event"/i.test(statement),
-      );
-      const insert = statements.findIndex((statement) =>
-        /\bINSERT INTO\b[\s\S]*?"Booking"/i.test(statement),
-      );
-      expect(debit).toBeGreaterThanOrEqual(0);
-      expect(insert).toBeGreaterThan(debit);
+      expect(debitPrecededInsert).toBe(true);
+      expect(insertError?.code).toBe('P2003');
       await expectUnchanged(event);
     } finally {
       await tracedPrisma.$disconnect();
