@@ -59,6 +59,33 @@ Registration always creates a regular user. Passwords must be at least eight
 characters and at most 72 UTF-8 bytes. Login returns a 15-minute JWT for
 the `Authorization: Bearer <token>` header on protected routes.
 
+## Event management API
+
+All event endpoints require a bearer token. Create, update, and delete require
+the `ADMIN` role.
+
+| Endpoint                 | Request                                                                          | Success                             |
+| ------------------------ | -------------------------------------------------------------------------------- | ----------------------------------- |
+| `POST /api/events`       | `code`, `name`, `venue`, `category`, `startsAt`, `ticketPrice`, `availableSeats` | `201` with `{ event }`              |
+| `GET /api/events`        | Optional `page` and `pageSize`                                                   | `200` with upcoming events          |
+| `GET /api/events/search` | Optional pagination and search filters below                                     | `200` with matching upcoming events |
+| `PUT /api/events/:id`    | One or more event detail fields from creation, excluding `availableSeats`        | `200` with `{ event }`              |
+| `DELETE /api/events/:id` | Event UUID in the path                                                           | `204`                               |
+
+- Both reads return `{ events, pagination: { page, pageSize, total, totalPages } }`.
+  Pages start at 1. The default page size is 20 and the maximum is 100. Results
+  are sorted by start time and then ID. A page past the end has an empty array.
+- Search accepts `name`, `venue`, `category`, `startDate`, `endDate`,
+  `minPrice`, and `maxPrice`. Name and venue use case-insensitive partial
+  matches, and category uses a case-insensitive exact match. Supplied filters
+  combine with AND, and date and price ranges include their endpoints.
+- Send dates as ISO 8601 timestamps with an offset, such as
+  `2027-01-10T18:30:00+05:30`. Send prices as decimal strings or numbers with up
+  to two fractional digits. Responses serialize prices as two-decimal strings.
+- Admins may maintain historical records. Both reads exclude events that have
+  started and soft-deleted events. Future sold-out events remain visible.
+  Soft-deleted events retain their codes.
+
 ## Data model
 
 - Store emails in trimmed lowercase and event codes in trimmed uppercase.
@@ -83,7 +110,7 @@ npm run build
 Use `npm run format` to apply formatting. After building, start the compiled API
 with `npm run start -w @ticket-booking/api`.
 
-### Run the authentication suite
+### Run the API integration suites
 
 Create a separate PostgreSQL test database. In a PowerShell terminal at the
 monorepo root, enter its connection URL and apply the migrations before testing.
@@ -96,8 +123,9 @@ Remove-Item Env:DATABASE_URL
 npm test
 ```
 
-The suite uses Jest, Supertest, and real PostgreSQL. It creates accounts with a
-unique test email domain and deletes only those accounts during teardown.
+The suites use Jest, Supertest, and real PostgreSQL. They create records with
+unique test email domains or event-code prefixes and delete their own records
+during teardown.
 
 ## My AI Usage
 
@@ -107,3 +135,8 @@ commands. For authentication, Codex drafted failing Supertest cases, implemented
 registration and login, and refactored bearer-token handling. The separate red
 and green runs recorded where auth was missing and confirmed the same behavior
 against PostgreSQL after implementation.
+
+For event management, Codex helped specify pagination and search behavior in
+the red suite, implement the event routes and services, and reuse validation
+handling across modules. The existing auth suite continued to run alongside
+the new event tests.

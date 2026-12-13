@@ -85,9 +85,8 @@ describe('event authorization', () => {
   test.each(protectedRoutes.filter(([method]) => method !== 'get'))(
     '%s %s denies a regular user',
     async (method, url) => {
-      const response = await request(app)
-        [method](url)
-        .auth(userToken, { type: 'bearer' });
+      const eventRequest = request(app)[method](url);
+      const response = await eventRequest.auth(userToken, { type: 'bearer' });
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe('FORBIDDEN');
     },
@@ -240,8 +239,8 @@ describe('admin event writes', () => {
   test.each(['put', 'delete'])(
     '%s returns 404 for an unknown UUID',
     async (method) => {
-      const response = await request(app)
-        [method](eventPath(randomUUID()))
+      const eventRequest = request(app)[method](eventPath(randomUUID()));
+      const response = await eventRequest
         .auth(adminToken, { type: 'bearer' })
         .send({ name: 'Update' });
       expect(response.status).toBe(404);
