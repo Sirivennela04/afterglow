@@ -1,0 +1,35 @@
+{
+  "name": "event-ticket-booking",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others --names api,web \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev -w @ticket-booking/api",
+    "dev:web": "npm run dev -w @ticket-booking/web",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "eslint apps",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:validate": "npm run db:validate -w @ticket-booking/api",
+    "db:check": "npm run db:check -w @ticket-booking/api",
+    "db:generate": "npm run db:generate -w @ticket-booking/api",
+    "db:migrate": "npm run db:migrate -w @ticket-booking/api",
+    "db:status": "npm run db:status -w @ticket-booking/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.0",
+    "@eslint/js": "^9.39.0",
+    "typescript-eslint": "^8.48.0",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.7.0",
+    "typescript": "~5.9.3"
+  }
+}
