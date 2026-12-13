@@ -67,3 +67,22 @@ commit `476201f` passed all 116 tests.
 The cancellation suite covers ownership, the event start cutoff, repeated and
 overlapping requests, exact seat restoration, and rollback when PostgreSQL
 rejects an inventory update. The refactor run also passed all 116 tests.
+
+## Frontend browser verification
+
+Afterglow ran through Vite in Chrome against the existing Express API and a
+disposable, migrated PostgreSQL database. Test events were created through
+the admin UI and were removed after verification.
+
+- Member flow passed for registration, login, refresh persistence, authenticated
+  routes, event search and filters, ticket validation, booking, booking history,
+  cancellation confirmation, restored inventory, and logout.
+- Admin flow passed for login, event creation, editing, adding seats, and
+  deletion. A regular account was denied access to the admin page.
+- Rejected credentials and a server-side insufficient-seats error were shown
+  in the UI. The event refreshed to sold out and booking was disabled.
+- Desktop and mobile dashboards were visually checked. The mobile page had no
+  horizontal overflow at 390 pixels, and Chrome reported no uncaught page errors.
+
+TypeScript, ESLint, Prettier, the frontend production build, and all 116 backend
+integration cases passed.

@@ -1,9 +1,11 @@
 # Event Ticket Booking System
 
-This scaffold contains a React frontend in `apps/web` and an Express API in
-`apps/api`. The starter page checks API connectivity through the Vite proxy.
-`GET /api/health` reports process health. Prisma has a separate PostgreSQL
-connection check and the initial migration for users, events, and bookings.
+Afterglow is a React event-booking frontend in `apps/web` backed by the Express
+API in `apps/api`. Users can register, browse upcoming events, book tickets, and
+cancel eligible bookings. Admins can manage events and add seats.
+
+[Desktop dashboard](docs/screenshots/afterglow-desktop.png) ·
+[Mobile dashboard](docs/screenshots/afterglow-mobile.png)
 
 ## Local setup
 
@@ -15,13 +17,16 @@ npm ci
 Copy-Item apps/api/.env.example apps/api/.env
 Copy-Item apps/web/.env.example apps/web/.env
 npm run db:generate
-npm run dev
 ```
 
-Open http://127.0.0.1:5173 and select **Check API**, or call
-http://127.0.0.1:3000/api/health directly. If you change the API port, update
-`API_PROXY_TARGET` in `apps/web/.env`. The apps can also run in separate
-terminals with `npm run dev:api` and `npm run dev:web`.
+Set `DATABASE_URL` and `JWT_SECRET` in `apps/api/.env` as described below,
+then run `npm run db:migrate` and `npm run dev`. Open http://127.0.0.1:5173
+to register or sign in. The API health check is at
+http://127.0.0.1:3000/api/health.
+
+If you change the API port, update `API_PROXY_TARGET` in `apps/web/.env`.
+To run the apps in separate terminals, use `npm run dev:api` and
+`npm run dev:web`.
 
 ## PostgreSQL
 
@@ -58,6 +63,23 @@ mode with both settings blank.
 Registration always creates a regular user. Passwords must be at least eight
 characters and at most 72 UTF-8 bytes. Login returns a 15-minute JWT for
 the `Authorization: Bearer <token>` header on protected routes.
+
+The frontend keeps the signed-in session in browser local storage so the user
+can refresh the page. Logout, token expiry, and a rejected token end the local
+session. The backend authorizes each protected API request.
+
+### Local admin setup
+
+Register the admin account through the site first. A database operator can
+promote that account in the development database with the following SQL.
+Replace the example email with the account's registered email.
+
+```sql
+UPDATE "User" SET role = 'ADMIN' WHERE email = 'admin@example.invalid';
+```
+
+Sign in again to obtain a token with the new role. The admin page lists the
+upcoming catalog exposed by the existing event API.
 
 ## Event management API
 
@@ -188,3 +210,15 @@ rerun the PostgreSQL suite after sharing booking response serialization.
 
 For cancellation, Codex helped write tests for ownership, contention,
 and rollback, then implemented and verified the transaction against PostgreSQL.
+
+For the frontend, Codex implemented the React pages against the existing
+API and verified member and admin workflows using Chrome, Express, and
+PostgreSQL. The built-in image generator produced the local
+`apps/web/public/concert-hero.webp` asset from this prompt.
+
+> Use case: photorealistic-natural. Asset type: wide website hero photograph.
+> Premium editorial photo from behind a packed live concert crowd, dark navy
+> black silhouettes, stage spotlights electric violet and cyan, light haze
+> and realistic photo grain. Wide landscape composition, light and visual
+> interest weighted to the right with left third darker and quieter for
+> overlay. No lettering, logos, or watermarks.
