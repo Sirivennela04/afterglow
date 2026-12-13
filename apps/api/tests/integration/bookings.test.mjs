@@ -508,3 +508,194 @@ describe('GET /api/bookings/me', () => {
     }
   });
 });
+
+describe('POST /api/bookings/:id/cancel', () => {
+  function cancel(id, userId = users[0], target = app) {
+    const call = request(target).post(`/api/bookings/${id}/cancel`);
+    return userId === null
+      ? call
+      : call.auth(token(userId), { type: 'bearer' });
+  }
+
+  async function fixture(eventOverrides = {}, bookingOverrides = {}) {
+    const event = await seedEvent(eventOverrides);
+    const booking = await prisma.booking.create({
+      data: {
+        eventId: event.id,
+        userId: users[0],
+        tickets: 2,
+        totalPrice: '24.70',
+        ...bookingOverrides,
+      },
+    });
+    return { event, booking };
+  }
+
+  async function expectState(event, booking, status, seats) {
+    const persisted = await prisma.booking.findUniqueOrThrow({
+      where: { id: booking.id },
+    });
+    const inventory = await prisma.event.findUniqueOrThrow({
+      where: { id: event.id },
+    });
+    expect(persisted).toMatchObject({
+      id: booking.id,
+      userId: booking.userId,
+      eventId: event.id,
+      tickets: booking.tickets,
+      bookedAt: booking.bookedAt,
+      status,
+    });
+    expect(persisted.totalPrice.toFixed(2)).toBe(booking.totalPrice.toFixed(2));
+    expect(inventory.availableSeats).toBe(seats);
+    if (seats === event.availableSeats)
+      expect(inventory.updatedAt).toEqual(event.updatedAt);
+  }
+
+  test('returns the cancelled booking and restores exactly its ticket quantity', async () => {
+    const { event, booking } = await fixture({ availableSeats: 3 });
+    const response = await cancel(booking.id);
+
+    expect(response.status).toBe(200);
+    expect(response.body.booking).toMatchObject({
+      id: booking.id,
+      status: 'CANCELLED',
+      tickets: 2,
+      totalPrice: '24.70',
+    });
+    await expectState(event, booking, 'CANCELLED', 5);
+  });
+
+  test('restores seats to a deleted event when its owner cancels before the start', async () => {
+    const { event, booking } = await fixture(
+      { availableSeats: 0, deletedAt: new Date() },
+      { tickets: 1 },
+    );
+    const response = await cancel(booking.id);
+
+    expect(response.status).toBe(200);
+    await expectState(event, booking, 'CANCELLED', 1);
+  });
+
+  test('conceals another user’s booking and leaves its status and seats unchanged', async () => {
+    const { event, booking } = await fixture();
+    const response = await cancel(booking.id, users[1]);
+
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe('BOOKING_NOT_FOUND');
+    await expectState(event, booking, 'CONFIRMED', event.availableSeats);
+  });
+
+  test('rejects a second cancellation without restoring more seats', async () => {
+    const { event, booking } = await fixture({}, { status: 'CANCELLED' });
+    const response = await cancel(booking.id);
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('BOOKING_ALREADY_CANCELLED');
+    await expectState(event, booking, 'CANCELLED', event.availableSeats);
+  });
+
+  test('rejects cancellation after the event starts without changing either record', async () => {
+    const { event, booking } = await fixture({
+      startsAt: new Date(Date.now() - 60_000),
+    });
+    const response = await cancel(booking.id);
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('EVENT_STARTED');
+    await expectState(event, booking, 'CONFIRMED', event.availableSeats);
+  });
+
+  test('returns 404 for a nonexistent booking', async () => {
+    const response = await cancel(randomUUID());
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe('BOOKING_NOT_FOUND');
+  });
+
+  test('returns 400 for an invalid booking ID', async () => {
+    const response = await cancel('invalid');
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('requires authentication without changing the booking or seats', async () => {
+    const { event, booking } = await fixture();
+    const response = await cancel(booking.id, null);
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('UNAUTHENTICATED');
+    await expectState(event, booking, 'CONFIRMED', event.availableSeats);
+  });
+
+  test('rolls back the status transition when PostgreSQL rejects the inventory update', async () => {
+    const { event, booking } = await fixture({ availableSeats: 2_147_483_647 });
+    const statements = [];
+    const tracedPrisma = new PrismaClient({
+      adapter: createPostgresAdapter(databaseUrl),
+      log: [{ level: 'query', emit: 'event' }],
+    });
+    tracedPrisma.$on('query', ({ query }) => statements.push(query));
+    const tracedApp = createApp({ prisma: tracedPrisma, jwtSecret });
+
+    try {
+      const response = await cancel(booking.id, users[0], tracedApp);
+
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('SEAT_CAPACITY_EXCEEDED');
+      expect(
+        statements.some((sql) => /\bUPDATE\b[\s\S]*?"Booking"/i.test(sql)),
+      ).toBe(true);
+      await expectState(event, booking, 'CONFIRMED', event.availableSeats);
+    } finally {
+      await tracedPrisma.$disconnect();
+    }
+  });
+
+  test('restores seats once when the owner submits overlapping cancellations', async () => {
+    const { event, booking } = await fixture({ availableSeats: 0 });
+    const pending = await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${event.id}::uuid FOR UPDATE`;
+        const requests = Promise.all([cancel(booking.id), cancel(booking.id)]);
+        const overlapping = await waitForEventLockWaiters(2, requests);
+        return { overlapping, requests };
+      },
+      { timeout: 10_000 },
+    );
+
+    const responses = await pending.requests;
+    expect(pending.overlapping).toBe(true);
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(responses.find(({ status }) => status === 409).body.error.code).toBe(
+      'BOOKING_ALREADY_CANCELLED',
+    );
+    await expectState(event, booking, 'CANCELLED', booking.tickets);
+  });
+
+  test('rejects a cancellation that waits on an event whose start is moved into the past', async () => {
+    const { event, booking } = await fixture();
+    const pending = await prisma.$transaction(
+      async (tx) => {
+        const updatedEvent = await tx.event.update({
+          where: { id: event.id },
+          data: { startsAt: new Date(Date.now() - 60_000) },
+        });
+        const response = cancel(booking.id).then((result) => result);
+        const overlapping = await waitForEventLockWaiters(1, response);
+        return { overlapping, response, updatedEvent };
+      },
+      { timeout: 10_000 },
+    );
+
+    const response = await pending.response;
+    expect(pending.overlapping).toBe(true);
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('EVENT_STARTED');
+    await expectState(
+      pending.updatedEvent,
+      booking,
+      'CONFIRMED',
+      event.availableSeats,
+    );
+  });
+});
