@@ -14,6 +14,7 @@ Run these commands from the monorepo root in PowerShell.
 npm ci
 Copy-Item apps/api/.env.example apps/api/.env
 Copy-Item apps/web/.env.example apps/web/.env
+npm run db:generate
 npm run dev
 ```
 
@@ -41,7 +42,24 @@ npm run db:check
 The connection check runs `SELECT 1` through Prisma. The API health endpoint
 works independently of PostgreSQL.
 
-### Data model
+## Authentication
+
+Set `DATABASE_URL` and `JWT_SECRET` in `apps/api/.env`, apply the database
+migration, then restart the API. Generate an independent random signing secret,
+for example with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`,
+and copy it into the ignored environment file. The API can run in health-check
+mode with both settings blank.
+
+| Endpoint                  | Request body                | Successful response          |
+| ------------------------- | --------------------------- | ---------------------------- |
+| `POST /api/auth/register` | `name`, `email`, `password` | `201` with `{ user }`        |
+| `POST /api/auth/login`    | `email`, `password`         | `200` with `{ user, token }` |
+
+Registration always creates a regular user. Passwords must be at least eight
+characters and at most 72 UTF-8 bytes. Login returns a 15-minute JWT for
+the `Authorization: Bearer <token>` header on protected routes.
+
+## Data model
 
 - Store emails in trimmed lowercase and event codes in trimmed uppercase.
   PostgreSQL enforces the canonical forms and uniqueness.
@@ -65,9 +83,27 @@ npm run build
 Use `npm run format` to apply formatting. After building, start the compiled API
 with `npm run start -w @ticket-booking/api`.
 
+### Run the authentication suite
+
+Create a separate PostgreSQL test database. In a PowerShell terminal at the
+monorepo root, enter its connection URL and apply the migrations before testing.
+
+```powershell
+$env:TEST_DATABASE_URL = Read-Host 'PostgreSQL test database URL'
+$env:DATABASE_URL = $env:TEST_DATABASE_URL
+npm run db:migrate
+Remove-Item Env:DATABASE_URL
+npm test
+```
+
+The suite uses Jest, Supertest, and real PostgreSQL. It creates accounts with a
+unique test email domain and deletes only those accounts during teardown.
+
 ## My AI Usage
 
 OpenAI Codex helped trace the assessment requirements, propose the architecture,
-and scaffold the two applications, database schema, and local verification commands. This moved
-setup forward before the first feature's red–green–refactor cycle and made the
-separate API and database checks explicit.
+and scaffold the two applications, database schema, and local verification
+commands. For authentication, Codex drafted failing Supertest cases, implemented
+registration and login, and refactored bearer-token handling. The separate red
+and green runs recorded where auth was missing and confirmed the same behavior
+against PostgreSQL after implementation.

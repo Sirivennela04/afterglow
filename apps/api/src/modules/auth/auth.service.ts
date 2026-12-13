@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import { ApiError } from '../../http/api-error.js';
 import type { Login, Registration } from './auth.schemas.js';
+import { issueAccessToken } from './auth.tokens.js';
 
 const bcryptRounds = 12;
 const publicUserFields = {
@@ -62,12 +62,9 @@ export function createAuthService(prisma: PrismaClient, jwtSecret: string) {
         );
       }
 
-      const { passwordHash: _passwordHash, ...user } = record;
-      const token = jwt.sign({ role: user.role }, jwtSecret, {
-        algorithm: 'HS256',
-        subject: user.id,
-        expiresIn: 900,
-      });
+      const { id, name, role } = record;
+      const user = { id, name, email: record.email, role };
+      const token = issueAccessToken({ userId: id, role }, jwtSecret);
 
       return { user, token };
     },

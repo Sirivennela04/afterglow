@@ -5,8 +5,9 @@ import bcrypt from 'bcrypt';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import * as api from '../../dist/app.js';
+import { createApp } from '../../dist/app.js';
 import { PrismaClient } from '../../dist/generated/prisma/client.js';
+import { requireAuth } from '../../dist/middleware/require-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl) {
@@ -20,7 +21,7 @@ const prisma = new PrismaClient({
 });
 const jwtSecret = randomBytes(32).toString('hex');
 const emailDomain = `${randomUUID()}.example.invalid`;
-const app = api.createApp ? api.createApp({ prisma, jwtSecret }) : api.app;
+const app = createApp({ prisma, jwtSecret });
 
 function registration(overrides = {}) {
   return {
@@ -40,8 +41,7 @@ async function registeredUser() {
   return { credentials, user: response.body.user };
 }
 
-async function protectedApp() {
-  const { requireAuth } = await import('../../dist/middleware/require-auth.js');
+function protectedApp() {
   const fixture = express();
   fixture.get('/private', requireAuth(jwtSecret), (req, res) =>
     res.json(req.auth),
@@ -165,12 +165,10 @@ describe('POST /api/auth/register', () => {
 describe('POST /api/auth/login', () => {
   test('logs in and returns the public user and a token without a password hash', async () => {
     const { credentials, user } = await registeredUser();
-    const response = await request(app)
-      .post('/api/auth/login')
-      .send({
-        email: credentials.email.toUpperCase(),
-        password: credentials.password,
-      });
+    const response = await request(app).post('/api/auth/login').send({
+      email: credentials.email.toUpperCase(),
+      password: credentials.password,
+    });
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ user, token: expect.any(String) });
@@ -251,7 +249,7 @@ describe('JWT middleware on a protected route', () => {
     expect(claims.exp - claims.iat).toBe(900);
     expect(claims).not.toHaveProperty('passwordHash');
 
-    const response = await request(await protectedApp())
+    const response = await request(protectedApp())
       .get('/private')
       .set('Authorization', `Bearer ${login.body.token}`);
 
@@ -260,7 +258,7 @@ describe('JWT middleware on a protected route', () => {
   });
 
   test('requires a token', async () => {
-    const response = await request(await protectedApp()).get('/private');
+    const response = await request(protectedApp()).get('/private');
     expect(response.status).toBe(401);
     expect(response.body.error.code).toBe('UNAUTHENTICATED');
   });
@@ -288,7 +286,7 @@ describe('JWT middleware on a protected route', () => {
       () => jwt.sign({ role: 'USER' }, jwtSecret, { subject: randomUUID() }),
     ],
   ])('rejects %s', async (_label, makeToken) => {
-    const response = await request(await protectedApp())
+    const response = await request(protectedApp())
       .get('/private')
       .set('Authorization', `Bearer ${makeToken()}`);
 
