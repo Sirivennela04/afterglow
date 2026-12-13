@@ -86,14 +86,32 @@ the `ADMIN` role.
   started and soft-deleted events. Future sold-out events remain visible.
   Soft-deleted events retain their codes.
 
+## Ticket booking API
+
+`POST /api/events/:id/book` requires a bearer token and a JSON body such as
+`{ "tickets": 2 }`. Success returns `201` with `{ booking }`, including its
+ID, user and event IDs, ticket count, two-decimal `totalPrice` string,
+`bookedAt` timestamp, and `CONFIRMED` status.
+
+| Status | Reason                                    |
+| ------ | ----------------------------------------- |
+| `400`  | Invalid event UUID or ticket quantity     |
+| `401`  | Missing or invalid bearer token           |
+| `404`  | Missing or deleted event                  |
+| `409`  | The event started or too few seats remain |
+
+PostgreSQL conditionally decrements inventory and computes the price from
+the updated row. Prisma commits the debit and booking insert together. A
+failed insert rolls back the debit. Prisma connections use UTC so event
+timestamps and the database clock agree on the booking cutoff.
+
 ## Data model
 
 - Store emails in trimmed lowercase and event codes in trimmed uppercase.
   PostgreSQL enforces the canonical forms and uniqueness.
-- Prices use PostgreSQL decimals with two fractional digits. When booking logic
-  is introduced, it must calculate `Booking.totalPrice` from the current ticket
-  price and quantity within the booking transaction. Store that total once so
-  later changes to `Event.ticketPrice` leave past totals intact.
+- Prices use PostgreSQL decimals with two fractional digits. The booking
+  transaction calculates and stores `Booking.totalPrice` from the current
+  event price and quantity. Later event price edits leave that total intact.
 - PostgreSQL permits zero available seats and requires at least one ticket per
   booking. Foreign keys preserve booking history by restricting deletion of
   referenced users and events. The event model supports soft deletion.
@@ -140,3 +158,7 @@ For event management, Codex helped specify pagination and search behavior in
 the red suite, implement the event routes and services, and reuse validation
 handling across modules. The existing auth suite continued to run alongside
 the new event tests.
+
+For ticket booking, Codex helped write failing integration tests for inventory,
+pricing, concurrency, and rollback. It helped diagnose a timezone mismatch and
+verify the conditional update and booking insert against PostgreSQL.

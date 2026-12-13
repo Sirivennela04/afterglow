@@ -33,3 +33,18 @@ and login endpoints. ESLint, Prettier, and both application builds passed.
 The event suite covers admin writes, authenticated reads, code conflicts,
 validation, historical and deleted records, all five search filters,
 combined filters, and stable pagination.
+
+## Ticket booking
+
+| TDD phase | Git commit              | Actual result                                                                                         |
+| --------- | ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| Red       | `d640887`, `2a9e87b`    | 20 booking tests failed before implementation. The existing auth gate and 66 regression cases passed. |
+| Green     | `65261d4`               | All 87 integration tests passed.                                                                      |
+| Refactor  | Seat reservation helper | All 87 integration tests passed.                                                                      |
+
+Concurrency tests wait for PostgreSQL to report overlapping lock contention.
+They confirm that only one request can claim the last seats, pricing reflects a
+committed edit, and an event that starts during a lock wait cannot be booked.
+The rollback case observes the seat update followed by a real foreign-key
+failure on insert, then checks that seats, the event timestamp, and booking
+count are unchanged. A maximum-value test verifies price precision to the cent.
