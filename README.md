@@ -7,6 +7,35 @@ cancel eligible bookings. Admins can manage events and add seats.
 [Desktop dashboard](docs/screenshots/afterglow-desktop.png) ·
 [Mobile dashboard](docs/screenshots/afterglow-mobile.png)
 
+## Stack and architecture
+
+- **Web** uses React, TypeScript, Vite, Tailwind CSS, React Router, Lucide, and Axios.
+- **API** uses Node.js, TypeScript, Express, Zod, bcrypt, and signed JWTs.
+- **Database** uses PostgreSQL and Prisma with checked-in SQL migrations.
+- **Tests** use Jest and Supertest against PostgreSQL, Vitest and React Testing
+  Library for the web workspace, and browser smoke checks in Chrome.
+
+```text
+apps/
+  api/
+    prisma/             Schema and migrations
+    src/modules/        Auth, event, and booking routes and services
+    src/middleware/     Authentication, admin authorization, and errors
+    tests/integration/ PostgreSQL-backed API tests
+  web/
+    src/api/            Typed Axios calls and session state
+    src/pages/          Auth, event discovery, booking history, and admin
+    src/shared/         Reusable UI, data loading, and formatting
+    src/tests/          Frontend behavior tests
+docs/                   Test report and application screenshots
+prompts/                Original conversation export location
+```
+
+Vite proxies frontend requests to Express. Route handlers validate inputs and
+authorize access, while services own inventory and booking transactions.
+PostgreSQL enforces unique identifiers, foreign keys, positive ticket quantities,
+and nonnegative prices and inventory.
+
 ## Local setup
 
 Use Node.js 22.12+ (22.x) or 24.x, npm, and a PostgreSQL server for database checks.
@@ -27,6 +56,17 @@ http://127.0.0.1:3000/api/health.
 If you change the API port, update `API_PROXY_TARGET` in `apps/web/.env`.
 To run the apps in separate terminals, use `npm run dev:api` and
 `npm run dev:web`.
+
+### Environment variables
+
+| Variable            | File                               | Purpose                                                |
+| ------------------- | ---------------------------------- | ------------------------------------------------------ |
+| `DATABASE_URL`      | `apps/api/.env`                    | PostgreSQL connection for the API and migrations       |
+| `JWT_SECRET`        | `apps/api/.env`                    | Random signing secret, at least 32 bytes               |
+| `HOST`              | `apps/api/.env`                    | API binding, defaults to `127.0.0.1`                   |
+| `PORT`              | `apps/api/.env`                    | API port, defaults to `3000`                           |
+| `API_PROXY_TARGET`  | `apps/web/.env`                    | Vite proxy target, defaults to `http://127.0.0.1:3000` |
+| `TEST_DATABASE_URL` | Test shell or `apps/api/.env.test` | Dedicated PostgreSQL integration test database         |
 
 ## PostgreSQL
 
@@ -148,6 +188,12 @@ timestamps and the database clock agree on the booking cutoff.
 
 ## Data model
 
+| Model     | Main fields                                                                                     | Relationships                     |
+| --------- | ----------------------------------------------------------------------------------------------- | --------------------------------- |
+| `User`    | UUID, name, unique email, password hash, role, creation timestamp                               | One user can own many bookings    |
+| `Event`   | UUID, unique code, name, venue, category, start time, ticket price, available seats, timestamps | One event can have many bookings  |
+| `Booking` | UUID, user ID, event ID, ticket count, original total, booking date, status                     | Belongs to one user and one event |
+
 - Store emails in trimmed lowercase and event codes in trimmed uppercase.
   PostgreSQL enforces the canonical forms and uniqueness.
 - Prices use PostgreSQL decimals with two fractional digits. The booking
@@ -169,7 +215,12 @@ npm run build
 Use `npm run format` to apply formatting. After building, start the compiled API
 with `npm run start -w @ticket-booking/api`.
 
-### Run the API integration suites
+### Run the test suites
+
+Run the frontend suite by itself with `npm run test -w @ticket-booking/web`.
+The root `npm test` command runs both workspaces. The backend suite needs the
+separate test database configured below. See the [test report](docs/test-report.md)
+for actual run results.
 
 Create a separate PostgreSQL test database. In a PowerShell terminal at the
 monorepo root, enter its connection URL and apply the migrations before testing.
@@ -222,3 +273,7 @@ PostgreSQL. The built-in image generator produced the local
 > and realistic photo grain. Wide landscape composition, light and visual
 > interest weighted to the right with left third darker and quieter for
 > overlay. No lettering, logos, or watermarks.
+
+For final submission preparation, Codex reviewed authorization, inventory
+transactions and frontend behavior, added repeatable frontend tests, and
+helped verify the dependencies, builds, and public-repository contents.

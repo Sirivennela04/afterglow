@@ -6,6 +6,11 @@ coverage/
 .env
 .env.*
 !.env.example
+.envrc
+*.pem
+*.key
+credentials.json
+.secrets/
 .DS_Store
 Thumbs.db
 /apps/api/src/generated/

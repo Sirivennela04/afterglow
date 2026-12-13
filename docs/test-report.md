@@ -1,6 +1,24 @@
-# API test report
+# Test report
 
 Run date: December 13, 2026
+
+## Final submission run
+
+| Check                                        | Measured result                           |
+| -------------------------------------------- | ----------------------------------------- |
+| Backend Jest and Supertest on PostgreSQL 17  | 3 suites passed, 116 tests passed         |
+| Frontend Vitest and React Testing Library    | 1 suite passed, 7 tests passed            |
+| Chrome with Vite, Express, and PostgreSQL    | Member and admin workflows passed         |
+| Prisma schema validation and migration check | Schema valid and no pending migrations    |
+| TypeScript and ESLint                        | Both workspaces passed                    |
+| Production builds                            | Express TypeScript and Vite builds passed |
+| `npm audit --omit=dev --audit-level=high`    | 0 vulnerabilities reported                |
+
+The final workspace test run used Prisma 7.10.1 and the patched Effect 3.x CLI
+dependency. Before the final workspace run, both browser journeys passed on
+Prisma 7.10.1. The final lockfile changed only the CLI's Effect dependency after
+those browser checks. The compiled API smoke check also passed on the final
+lockfile.
 
 The Jest and Supertest integration suite ran against a dedicated PostgreSQL 17
 database with the project migration applied. Run it with `npm test` from the
