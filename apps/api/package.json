@@ -7,6 +7,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
+    "test": "npm run db:generate && npm run build && node --experimental-vm-modules --env-file-if-exists=.env.test ../../node_modules/jest/bin/jest.js --runInBand",
     "db:validate": "prisma validate",
     "db:check": "prisma db execute --file prisma/check.sql",
     "db:generate": "prisma generate",
@@ -16,14 +17,22 @@
   "dependencies": {
     "@prisma/adapter-pg": "~7.2.0",
     "@prisma/client": "~7.2.0",
+    "bcrypt": "^6.0.0",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
-    "pg": "^8.16.3"
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.16.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@jest/globals": "^30.5.2",
+    "@types/bcrypt": "^6.0.0",
     "@types/express": "^5.0.5",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.15.0",
+    "jest": "^30.5.2",
     "prisma": "~7.2.0",
+    "supertest": "^7.3.2",
     "tsx": "^4.21.0"
   }
 }
