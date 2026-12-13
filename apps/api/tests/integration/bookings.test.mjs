@@ -156,6 +156,23 @@ describe('POST /api/events/:id/book', () => {
     expect(record.totalPrice.toFixed(2)).toBe('0.30');
   });
 
+  test('preserves cents for the largest supported price and ticket quantity', async () => {
+    const tickets = 2_147_483_647;
+    const event = await seedEvent({
+      ticketPrice: '9999999999.99',
+      availableSeats: tickets,
+    });
+
+    const response = await book(event.id, { tickets });
+
+    expect(response.status).toBe(201);
+    expect(response.body.booking.totalPrice).toBe('21474836469978525163.53');
+    const record = await prisma.booking.findUniqueOrThrow({
+      where: { id: response.body.booking.id },
+    });
+    expect(record.totalPrice.toFixed(2)).toBe('21474836469978525163.53');
+  });
+
   test.each([
     ['zero', 0],
     ['negative', -2],
