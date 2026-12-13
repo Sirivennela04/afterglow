@@ -48,3 +48,12 @@ committed edit, and an event that starts during a lock wait cannot be booked.
 The rollback case observes the seat update followed by a real foreign-key
 failure on insert, then checks that seats, the event timestamp, and booking
 count are unchanged. A maximum-value test verifies price precision to the cent.
+
+## Seat additions and personal history
+
+The test-first commit `e855d0d` produced 17 expected failures. The event auth
+gate already rejected unauthenticated seat additions. Implementation commit
+`ffa36e2` passed all 105 tests. The refactor run also passed all 105 tests.
+
+Coverage includes concurrent seat increments, invalid quantities and limits,
+missing and deleted events, role checks, empty history, and owner isolation.

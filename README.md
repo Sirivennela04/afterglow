@@ -88,6 +88,17 @@ the `ADMIN` role.
 
 ## Ticket booking API
 
+`POST /api/events/:id/add-seats` requires an admin bearer token and accepts
+`{ "seats": 50 }`. The quantity must be a positive integer. Success returns
+`200` with `{ event }` and the updated availability. An unknown or deleted
+event returns `404`, and integer capacity overflow returns `409`.
+
+`GET /api/bookings/me` requires a bearer token and returns `200` with
+`{ bookings }` for the caller, newest first. Each booking includes its
+status, quantity, original total, booking date, and the event's ID, code,
+name, venue, category, and start time. The list includes cancelled bookings
+and bookings for deleted events. An empty history returns `{ bookings: [] }`.
+
 `POST /api/events/:id/book` requires a bearer token and a JSON body such as
 `{ "tickets": 2 }`. Success returns `201` with `{ booking }`, including its
 ID, user and event IDs, ticket count, two-decimal `totalPrice` string,
@@ -162,3 +173,7 @@ the new event tests.
 For ticket booking, Codex helped write failing integration tests for inventory,
 pricing, concurrency, and rollback. It helped diagnose a timezone mismatch and
 verify the conditional update and booking insert against PostgreSQL.
+
+For seat additions and personal history, Codex helped draft authorization and
+owner-isolation tests, implement the atomic increment and scoped lookup, and
+rerun the PostgreSQL suite after sharing booking response serialization.

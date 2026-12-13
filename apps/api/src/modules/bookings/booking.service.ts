@@ -7,6 +7,12 @@ type SeatReservation = {
   upcoming: boolean;
 };
 
+function serializeBooking<T extends { totalPrice: Prisma.Decimal }>(
+  booking: T,
+) {
+  return { ...booking, totalPrice: booking.totalPrice.toFixed(2) };
+}
+
 async function reserveSeats(
   transaction: Prisma.TransactionClient,
   eventId: string,
@@ -71,10 +77,7 @@ export function createBookingService(prisma: PrismaClient) {
           },
         },
       });
-      return bookings.map((booking) => ({
-        ...booking,
-        totalPrice: booking.totalPrice.toFixed(2),
-      }));
+      return bookings.map(serializeBooking);
     },
 
     async book(eventId: string, userId: string, tickets: number) {
@@ -92,7 +95,7 @@ export function createBookingService(prisma: PrismaClient) {
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
       );
 
-      return { ...booking, totalPrice: booking.totalPrice.toFixed(2) };
+      return serializeBooking(booking);
     },
   };
 }
