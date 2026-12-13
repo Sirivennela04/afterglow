@@ -4,6 +4,7 @@ import {
   type PrismaClient,
 } from '../../generated/prisma/client.js';
 import { ApiError } from '../../http/api-error.js';
+import { maxDatabaseInteger } from './event.schemas.js';
 import type {
   CreateEventInput,
   EventSearchInput,
@@ -38,6 +39,31 @@ function handleEventWriteError(error: unknown): never {
 
 export function createEventService(prisma: PrismaClient) {
   return {
+    async addSeats(id: string, seats: number) {
+      const [event] = await prisma.event.updateManyAndReturn({
+        where: {
+          id,
+          deletedAt: null,
+          availableSeats: { lte: maxDatabaseInteger - seats },
+        },
+        data: { availableSeats: { increment: seats } },
+        omit: omitInternalFields,
+      });
+      if (event) return serializeEvent(event);
+
+      const visible = await prisma.event.findUnique({
+        where: { id, deletedAt: null },
+        select: { id: true },
+      });
+      if (!visible)
+        throw new ApiError(404, 'EVENT_NOT_FOUND', 'Event not found.');
+      throw new ApiError(
+        409,
+        'SEAT_CAPACITY_EXCEEDED',
+        'Adding these seats would exceed the supported capacity.',
+      );
+    },
+
     async create(data: CreateEventInput) {
       try {
         const event = await prisma.event.create({

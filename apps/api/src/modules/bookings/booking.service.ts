@@ -54,6 +54,29 @@ async function reserveSeats(
 
 export function createBookingService(prisma: PrismaClient) {
   return {
+    async listByUser(userId: string) {
+      const bookings = await prisma.booking.findMany({
+        where: { userId },
+        orderBy: [{ bookedAt: 'desc' }, { id: 'desc' }],
+        include: {
+          event: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              venue: true,
+              category: true,
+              startsAt: true,
+            },
+          },
+        },
+      });
+      return bookings.map((booking) => ({
+        ...booking,
+        totalPrice: booking.totalPrice.toFixed(2),
+      }));
+    },
+
     async book(eventId: string, userId: string, tickets: number) {
       const booking = await prisma.$transaction(
         async (transaction) => {

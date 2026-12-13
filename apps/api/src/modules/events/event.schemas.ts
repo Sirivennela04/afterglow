@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 
-const maxDatabaseInteger = 2_147_483_647;
+export const maxDatabaseInteger = 2_147_483_647;
+export const addSeatsSchema = z.strictObject({
+  seats: z.number().int().min(1).max(maxDatabaseInteger),
+});
 const positiveIntegerText = (max: number) =>
   z
     .string()

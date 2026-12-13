@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import { parseInput } from '../../http/parse-input.js';
 import {
+  addSeatsSchema,
   createEventSchema,
   eventIdSchema,
   listEventsSchema,
@@ -48,5 +49,12 @@ export function createEventController(
     response.status(204).end();
   };
 
-  return { create, list, search, update, remove };
+  const addSeats: RequestHandler = async (request, response) => {
+    const { id } = parseInput(eventIdSchema, request.params);
+    const { seats } = parseInput(addSeatsSchema, request.body);
+    const event = await service.addSeats(id, seats);
+    response.json({ event });
+  };
+
+  return { create, list, search, update, remove, addSeats };
 }
